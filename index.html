@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DHCP管理パネル | YAMAHA RTX カスタムGUI</title>
+<meta name="description" content="YAMAHA RTXシリーズのカスタムGUI上で動作する、DHCP管理パネル。スコープ・リース・予約（バインド）の表示と予約の追加/編集/削除に対応。">
+<!-- ルーターが提供するセッションID取得ライブラリ（カスタムGUI必須） -->
+<script src="/custom/custom_gui_lib.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1 data-i18n="appTitle">DHCP管理パネル</h1>
+      <p class="subtitle" data-i18n="subtitle">YAMAHA RTX カスタムGUI用 / スコープ・リース・予約（バインド）管理</p>
+    </div>
+    <div class="toolbar">
+      <span class="toggle-group">
+        <label for="lang-select" data-i18n="language">言語</label>
+        <select id="lang-select" aria-label="Language">
+          <option value="ja">日本語</option>
+          <option value="en">English</option>
+        </select>
+      </span>
+      <span class="toggle-group">
+        <label for="theme-btn" data-i18n="theme">テーマ</label>
+        <button type="button" id="theme-btn" aria-label="Theme">自動</button>
+      </span>
+      <button type="button" id="refresh-btn" class="primary" data-i18n="refresh">再取得</button>
+      <button type="button" id="save-btn" data-i18n="saveButton">設定を保存（save）</button>
+    </div>
+  </header>
+
+  <div class="statusbar" aria-live="polite">
+    <span id="mode-badge" class="badge" data-i18n="connecting">接続中…</span>
+    <span id="fetched-at" class="muted" data-i18n="notFetched">未取得</span>
+    <span id="dirty-badge" class="badge clean" data-i18n="dirtyNone">この画面での未保存変更: なし</span>
+    <span id="service-info" class="muted"></span>
+  </div>
+
+  <div id="alert" class="alert info" role="alert" hidden></div>
+
+  <div class="cards" id="summary-cards" aria-label="概要" data-i18n-aria="summaryAria"></div>
+
+  <section class="panel" aria-labelledby="scopes-heading">
+    <div class="panel-head">
+      <h2 id="scopes-heading" data-i18n="scopesHeading">スコープ一覧</h2>
+      <div class="tools">
+        <button type="button" id="add-scope-btn" class="primary" data-i18n="addScope">スコープを追加</button>
+      </div>
+    </div>
+    <p class="warn-note" data-i18n="scopeRedefineWarn">スコープ本体（範囲・除外・ゲートウェイ・リース時間）を変更すると再定義となり、リース情報が消去されます。リース種別（bind-priority / bind-only）だけの変更では再定義しません。予約（バインド）は現行ファームウェアでは保持されますが、古いファームウェアでは消える場合があります。</p>
+    <div class="table-scroll"><table id="scopes-table"></table></div>
+  </section>
+  <section class="panel" aria-labelledby="map-heading">
+    <div class="panel-head">
+      <h2 id="map-heading" data-i18n="mapHeading">アドレスマップ</h2>
+      <div class="tools">
+        <label for="map-scope" data-i18n="scope">スコープ</label>
+        <select id="map-scope"></select>
+      </div>
+    </div>
+    <div class="legend" aria-label="凡例" data-i18n-aria="legendAria">
+      <span><span class="swatch" style="background:var(--cell-free)"></span><span data-i18n="stateFree">空き</span></span>
+      <span><span class="swatch" style="background:var(--cell-lease)"></span><span data-i18n="stateLease">リース中</span></span>
+      <span><span class="swatch" style="background:var(--cell-bind)"></span><span data-i18n="stateBind">予約のみ</span></span>
+      <span><span class="swatch" style="background:var(--cell-both)"></span><span data-i18n="stateBoth">予約＋リース中</span></span>
+      <span><span class="swatch" style="background:var(--cell-arp)"></span><span data-i18n="stateArp">ARPのみ</span></span>
+      <span><span class="swatch" style="background:var(--cell-except)"></span><span data-i18n="stateExcept">除外（except）</span></span>
+    </div>
+    <p class="note" id="map-note"></p>
+    <div class="map-grid" id="map-grid"></div>
+  </section>
+  <section class="panel" aria-labelledby="leases-heading">
+    <div class="panel-head">
+      <h2 id="leases-heading" data-i18n="leasesHeading">リース一覧</h2>
+      <div class="tools">
+        <label for="lease-search" data-i18n="search">検索</label>
+        <input type="search" id="lease-search" placeholder="IP / MAC / ホスト名 / ベンダー" data-i18n-placeholder="leaseSearchPlaceholder" autocomplete="off">
+      </div>
+    </div>
+    <div class="table-scroll"><table id="leases-table"></table></div>
+    <p class="note" data-i18n="leaseNote">列見出しを押すと並び替えます。「予約する」で、その端末の識別子を入力済みにして予約フォームを開きます。</p>
+  </section>
+  <section class="panel" aria-labelledby="binds-heading">
+    <div class="panel-head">
+      <h2 id="binds-heading" data-i18n="bindsHeading">予約（バインド）一覧</h2>
+      <div class="tools">
+        <label for="bind-search" data-i18n="search">検索</label>
+        <input type="search" id="bind-search" placeholder="IP / MAC / 識別子 / ベンダー" data-i18n-placeholder="bindSearchPlaceholder" autocomplete="off">
+        <button type="button" id="add-bind-btn" class="primary" data-i18n="addBind">予約を追加</button>
+      </div>
+    </div>
+    <div class="table-scroll"><table id="binds-table"></table></div>
+    <p class="note" data-i18n="bindNote">MAC（ethernet / chaddr）、text（文字列ID）、生Client-Identifier（16進列）、ipcp、OUIプール、IP固定なし（*）の各形式に対応し、編集・削除できます。</p>
+  </section>
+  <section class="panel" aria-labelledby="arp-heading">
+    <div class="panel-head">
+      <h2 id="arp-heading" data-i18n="arpHeading">リースなし・ARPあり</h2>
+    </div>
+    <p class="note" data-i18n="arpNote">DHCPリースには無いがARP表に現れているアドレスです。静的IP設定の端末や、リース切れ後も通信している端末が含まれます。</p>
+    <div class="table-scroll"><table id="arp-table"></table></div>
+  </section>
+  <section class="panel" aria-labelledby="help-heading">
+    <h2 id="help-heading" data-i18n="helpHeading">使い方と注意</h2>
+    <details class="help">
+      <summary data-i18n="helpPrereqTitle">前提条件・権限</summary>
+      <ul>
+        <li data-i18n="helpPrereq1">この画面はルーターのカスタムGUIとして配置し、カスタムGUI用ユーザーでログインして使います。</li>
+        <li data-i18n="helpPrereq2">予約の追加・編集・削除と save には管理権限が必要です。ユーザーの administrator 属性が 2（RTX1300 / RTX840）でない場合、実行時に管理者認証を求められるか、エラーになります。</li>
+        <li data-i18n="helpPrereq3">ユーザーの connection 属性に http が含まれている必要があります。</li>
+      </ul>
+    </details>
+    <details class="help">
+      <summary data-i18n="helpChangeTitle">変更と保存について</summary>
+      <ul>
+        <li data-i18n="helpChange1">予約・スコープの変更は、実行前に送信コマンドを表示し、確認してから適用します。適用後は自動で再取得し、結果を照合します。</li>
+        <li data-i18n="helpChange2">スコープ本体の変更は再定義となり、リース情報が消去されます。クライアントは更新/再起動時にIPが変わる場合があります。リース種別だけの変更では再定義しません。</li>
+        <li data-i18n="helpChange3">スコープ削除は、予約・オプション・リース種別・スコープの順に削除します。</li>
+        <li data-i18n="helpChange4">変更は自動では保存されません。恒久化するには、画面上部の「設定を保存（save）」を別途実行してください。保存しないまま再起動すると変更は消えます。</li>
+        <li data-i18n="helpChange5">予約は、端末が次にDHCPでアドレスを取得・更新するときに効きます。すでにリース中の端末のアドレスが即座に変わるわけではありません。</li>
+      </ul>
+    </details>
+    <details class="help">
+      <summary data-i18n="helpBindTypesTitle">予約の識別子タイプ</summary>
+      <p data-i18n="helpBindTypes">ethernet は Client-Identifier type 0x01（MACアドレス）、text は type 0x00（文字列ID）、生16進列は typeバイトを含む Client-Identifier 全体、MACのみは chaddr 形式（use-clientid無効時）、ipcp は IPCP用、OUIプールはベンダー一致端末へのアドレス範囲予約、IP固定なし（*）はクライアント指定のみの予約です。use-clientid の設定と合わない形式は、警告を表示します。</p>
+    </details>
+    <details class="help">
+      <summary data-i18n="helpMockTitle">デモ表示（モックモード）</summary>
+      <p data-i18n="helpMock">URLに ?mock=1 を付けると、架空の合成データで表示だけを確認できます。モックモードではルーターへ一切送信せず、書き込みはコマンドプレビューまでで止まります。</p>
+    </details>
+  </section>
+
+  <footer data-i18n="footer">外部リソースなし（ルーター提供のカスタムGUIライブラリのみ使用）。</footer>
+</div>
+
+<dialog id="bind-dialog" aria-labelledby="bind-dialog-title">
+  <h3 id="bind-dialog-title" data-i18n="bindAddTitle">予約を追加</h3>
+  <form id="bind-form" novalidate>
+    <div class="field">
+      <label for="bind-scope" data-i18n="scope">スコープ</label>
+      <select id="bind-scope" required></select>
+    </div>
+    <div class="field">
+      <label for="bind-type" data-i18n="bindType">識別子タイプ</label>
+      <select id="bind-type">
+        <option value="ethernet" data-i18n="typeEthernet">ethernet（Client-ID type 0x01 / MAC）</option>
+        <option value="mac" data-i18n="typeMac">MACのみ（chaddr）</option>
+        <option value="text" data-i18n="typeText">text（Client-ID type 0x00 / 文字列ID）</option>
+        <option value="raw" data-i18n="typeRaw">生Client-Identifier（16進列）</option>
+        <option value="ipcp" data-i18n="typeIpcp">ipcp（IPCP用）</option>
+        <option value="oui" data-i18n="typeOui">OUIプール（ベンダー一致・範囲）</option>
+      </select>
+    </div>
+    <div class="field" id="bind-ip-field">
+      <label for="bind-ip" data-i18n="bindIp">予約するIPアドレス</label>
+      <input type="text" id="bind-ip" inputmode="decimal" placeholder="192.168.1.50" autocomplete="off">
+      <p class="hint" id="bind-ip-hint"></p>
+    </div>
+    <div class="field" id="bind-ip-end-field" hidden>
+      <label for="bind-ip-end" data-i18n="bindIpEnd">範囲終了IPアドレス</label>
+      <input type="text" id="bind-ip-end" inputmode="decimal" placeholder="192.168.1.59" autocomplete="off">
+    </div>
+    <div class="field checkbox-field" id="bind-noip-field">
+      <label><input type="checkbox" id="bind-noip"> <span data-i18n="bindNoIp">IPアドレスを固定しない（*）</span></label>
+    </div>
+    <div class="field" id="bind-mac-field">
+      <label for="bind-mac" data-i18n="bindMac">MACアドレス</label>
+      <input type="text" id="bind-mac" placeholder="aa:bb:cc:dd:ee:ff" autocomplete="off">
+      <p class="hint" data-i18n="bindMacHint">区切りは : - . のいずれでも、区切りなしでも入力できます。</p>
+    </div>
+    <div class="field" id="bind-text-field" hidden>
+      <label for="bind-text" data-i18n="bindTextId">文字列ID</label>
+      <input type="text" id="bind-text" placeholder="mock-printer" autocomplete="off">
+      <p class="hint" data-i18n="bindTextHint">空白なしの印字可能ASCII、1〜64文字。</p>
+    </div>
+    <div class="field" id="bind-raw-field" hidden>
+      <label for="bind-raw" data-i18n="bindRawId">生Client-Identifier（16進列）</label>
+      <input type="text" id="bind-raw" placeholder="01 aa bb cc dd ee ff" autocomplete="off">
+      <p class="hint" data-i18n="bindRawHint">typeバイトを含む2桁16進数の列。例: 01 aa bb cc dd ee ff（空白・コロン区切り可）。</p>
+    </div>
+    <div class="field" id="bind-oui-field" hidden>
+      <label for="bind-oui" data-i18n="bindOui">OUI（先頭3オクテット）</label>
+      <input type="text" id="bind-oui" placeholder="b8:27:eb" autocomplete="off">
+      <p class="hint" data-i18n="bindOuiHint">例: b8:27:eb（区切りなしでも可）。一致する端末に範囲内のアドレスを払い出します。</p>
+    </div>
+    <p class="note" id="bind-ipcp-hint" data-i18n="bindIpcpHint" hidden>識別子の入力はありません。IPCPでリモート側に与えるアドレスを予約します。</p>
+    <ul class="messages errors" id="bind-errors" aria-live="polite"></ul>
+    <ul class="messages warnings" id="bind-warnings" aria-live="polite"></ul>
+    <h3 data-i18n="commandPreview">実行コマンド（プレビュー）</h3>
+    <pre class="commands" id="bind-preview" data-i18n="previewPlaceholder">（入力すると表示されます）</pre>
+    <div class="dialog-actions">
+      <button type="button" id="bind-delete" class="danger" data-i18n="delete" hidden>削除</button>
+      <span class="spacer"></span>
+      <button type="button" id="bind-cancel" data-i18n="cancel">キャンセル</button>
+      <button type="submit" id="bind-apply" class="primary" data-i18n="proceedConfirm">確認へ進む</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="scope-dialog" class="wide" aria-labelledby="scope-dialog-title">
+  <h3 id="scope-dialog-title" data-i18n="scopeAddTitle">スコープを追加</h3>
+  <form id="scope-form" novalidate>
+    <div class="field-row">
+      <div class="field">
+        <label for="scope-id" data-i18n="scopeNumber">スコープ番号</label>
+        <input type="text" id="scope-id" inputmode="numeric" autocomplete="off" required>
+        <p class="hint" id="scope-id-hint"></p>
+      </div>
+      <div class="field">
+        <label for="scope-netmask" data-i18n="netmask">ネットマスク</label>
+        <input type="text" id="scope-netmask" placeholder="24 または 255.255.255.0" data-i18n-placeholder="netmaskPlaceholder" autocomplete="off">
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="scope-start" data-i18n="rangeStartIp">範囲開始IP</label>
+        <input type="text" id="scope-start" inputmode="decimal" placeholder="192.168.1.2" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label for="scope-end" data-i18n="rangeEndIp">範囲終了IP</label>
+        <input type="text" id="scope-end" inputmode="decimal" placeholder="192.168.1.191" autocomplete="off" required>
+      </div>
+    </div>
+    <div class="field">
+      <label for="scope-excepts" data-i18n="exceptLabel">除外（except）</label>
+      <input type="text" id="scope-excepts" placeholder="192.168.1.2-192.168.1.9, 192.168.1.100" autocomplete="off">
+      <p class="hint" data-i18n="exceptHint">カンマ/空白区切り。範囲指定可。空欄なら除外なし。</p>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="scope-gateway" data-i18n="gatewayOptional">ゲートウェイ（任意）</label>
+        <input type="text" id="scope-gateway" inputmode="decimal" placeholder="192.168.1.1" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="scope-lease-type" data-i18n="leaseType">リース種別</label>
+        <select id="scope-lease-type">
+          <option value="bind-priority" data-i18n="leaseTypePriority">bind-priority（通常）</option>
+          <option value="bind-only" data-i18n="leaseTypeOnly">bind-only（予約のみ）</option>
+        </select>
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="scope-expire" data-i18n="expireOptional">expire（任意）</label>
+        <input type="text" id="scope-expire" placeholder="72:00 / 4320 / infinity" autocomplete="off">
+        <p class="hint" data-i18n="expireHint">空欄は初期値 72:00。分 / H:MM / infinity。</p>
+      </div>
+      <div class="field">
+        <label for="scope-maxexpire" data-i18n="maxexpireOptional">maxexpire（任意）</label>
+        <input type="text" id="scope-maxexpire" placeholder="72:00 / 4320 / infinity" autocomplete="off">
+        <p class="hint" data-i18n="maxexpireHint">空欄は初期値 72:00。</p>
+      </div>
+    </div>
+    <div class="field">
+      <label for="scope-fallback" data-i18n="fallbackLabel">fallbackスコープ番号（bind-only時のみ・任意）</label>
+      <input type="text" id="scope-fallback" inputmode="numeric" autocomplete="off">
+      <p class="hint" data-i18n="fallbackHint">予約されていない端末を、指定スコープで払い出す場合に指定します。</p>
+    </div>
+    <p class="note" id="scope-options-note" hidden></p>
+    <ul class="messages errors" id="scope-errors" aria-live="polite"></ul>
+    <ul class="messages warnings" id="scope-warnings" aria-live="polite"></ul>
+    <h3 data-i18n="commandPreview">実行コマンド（プレビュー）</h3>
+    <pre class="commands" id="scope-preview" data-i18n="previewPlaceholder">（入力すると表示されます）</pre>
+    <div class="dialog-actions">
+      <button type="button" id="scope-cancel" data-i18n="cancel">キャンセル</button>
+      <button type="submit" id="scope-apply" class="primary" data-i18n="proceedConfirm">確認へ進む</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <h3 id="confirm-title" data-i18n="confirmTitle">実行確認</h3>
+  <p id="confirm-message"></p>
+  <ul class="messages warnings" id="confirm-warnings"></ul>
+  <h3 data-i18n="commandsToSend">送信するコマンド</h3>
+  <pre class="commands" id="confirm-commands"></pre>
+  <p class="note" id="confirm-note"></p>
+  <div class="field" id="confirm-require-field" hidden>
+    <label for="confirm-require" id="confirm-require-label"></label>
+    <input type="text" id="confirm-require" autocomplete="off">
+  </div>
+  <div class="dialog-actions">
+    <button type="button" id="confirm-cancel" data-i18n="cancel">キャンセル</button>
+    <button type="button" id="confirm-ok" class="primary" data-i18n="execute">実行する</button>
+  </div>
+</dialog>
+
+<script src="i18n.js"></script>
+<script src="oui-data.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
