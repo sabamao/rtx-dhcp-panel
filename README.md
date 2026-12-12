@@ -128,6 +128,8 @@ make directory /gui/dhcpgui
 
 ファイル転送は TFTP が確実です（RTX1300 Rev.23.00.19 で実機確認済み）。
 管理モードで転送元を許可してから、各ファイルを転送します。
+以下の `192.168.100.1` はヤマハルーターの工場出荷時デフォルトIPです。
+LAN側IPを変更している場合は読み替えてください。
 
 ```
 # ルーター側（管理モード）
@@ -136,12 +138,12 @@ tftp host <転送元IP>
 
 ```
 # 転送元PC側
-tftp <ルーターIP> put index.html /gui/dhcpgui/index.html
-tftp <ルーターIP> put style.css /gui/dhcpgui/style.css
-tftp <ルーターIP> put i18n.js /gui/dhcpgui/i18n.js
-tftp <ルーターIP> put oui-data.js /gui/dhcpgui/oui-data.js
-tftp <ルーターIP> put core.js /gui/dhcpgui/core.js
-tftp <ルーターIP> put app.js /gui/dhcpgui/app.js
+tftp 192.168.100.1 put index.html /gui/dhcpgui/index.html
+tftp 192.168.100.1 put style.css /gui/dhcpgui/style.css
+tftp 192.168.100.1 put i18n.js /gui/dhcpgui/i18n.js
+tftp 192.168.100.1 put oui-data.js /gui/dhcpgui/oui-data.js
+tftp 192.168.100.1 put core.js /gui/dhcpgui/core.js
+tftp 192.168.100.1 put app.js /gui/dhcpgui/app.js
 ```
 
 - 管理パスワードを設定している場合は、転送先パスの末尾に
@@ -202,7 +204,7 @@ httpd custom-gui use on
 
 ### 4. ログインして動作確認する
 
-ブラウザで `http://<ルーターのIP>/` を開き、dhcpgui でログインします。
+ブラウザで `http://192.168.100.1/` を開き、dhcpgui でログインします。
 パネルが表示され、スコープ・リース・予約が取得できれば成功です。
 
 注意点:
