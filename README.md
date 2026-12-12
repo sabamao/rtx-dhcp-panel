@@ -84,8 +84,8 @@ DHCPスコープ・リース・予約（バインド）・ARPを1画面で確認
 - ルーターの管理権限（管理モードに入れること）
 - RTFS の空き容量 **約1MB**（パネル一式で約990KB。うち大半が
   `oui-data.js` です）
-- ルーターへファイルを転送する手段（TFTPクライアント等。
-  Windows標準の `tftp` コマンドでも可）
+- ファイル配置の手段（パターンA: TFTPクライアント等。
+  Windows標準の `tftp` コマンドでも可 / パターンB: USBメモリ）
 - モダンブラウザ（`<dialog>` 要素や `fetch` に対応したもの。
   近年の Chrome / Edge / Firefox / Safari で動作する想定です）
 
@@ -108,7 +108,16 @@ DHCPスコープ・リース・予約（バインド）・ARPを1画面で確認
 
 ## 導入方法（RTX1300 の例）
 
-### 1. ファイルを RTFS に配置する
+### 1. ファイルを配置する
+
+配置方法は2通りあります。どちらか一方を選んでください。
+
+- **パターンA（TFTP転送）**: ルーター内蔵フラッシュROM（RTFS）に置く。
+  USBメモリを挿しっぱなしにする必要がありません。
+- **パターンB（USBメモリ）**: USBメモリ上のファイルをそのまま配信する。
+  転送作業が不要な代わり、USBメモリを挿したままにする必要があります。
+
+#### パターンA: TFTP で RTFS へ転送する
 
 管理モードでディレクトリを作成します。
 
@@ -143,6 +152,27 @@ tftp <ルーターIP> put app.js /gui/dhcpgui/app.js
   `connection=sftp` の設定が必要なうえ、管理モードで作ったディレクトリへ
   一般ユーザーが書き込めず Permission denied になる場合があります。
 
+#### パターンB: USBメモリに置く
+
+1. PCでUSBメモリに `gui/dhcpgui/` フォルダを作り、6ファイル
+   （`index.html`、`style.css`、`i18n.js`、`oui-data.js`、`core.js`、
+   `app.js`）をコピーします。ファイル名・フォルダ名に日本語は
+   使わないでください（URLに日本語が含まれると動作しません）。
+2. USBメモリをルーターのUSBポートに挿します。
+3. 手順3の `directory` には `usb1:/gui/dhcpgui` を指定します
+   （microSDの場合は `sd1:/gui/dhcpgui`）。
+
+注意点:
+
+- パネルを使う間、USBメモリは挿したままにしてください。抜くと
+  パネルが表示されなくなります（ルーターの動作自体には影響しません）。
+- USBメモリのファイルシステムは、ルーターが対応する形式
+  （FAT32等）でフォーマットしてください。
+- USBメモリから RTFS へコピーして使うこともできます。その場合は
+  管理モードで `copy usb1:/gui/dhcpgui/index.html /gui/dhcpgui/index.html`
+  のように各ファイルをコピーし、手順3ではパターンAと同じ
+  `directory=/gui/dhcpgui` を指定します。
+
 ### 2. 専用ユーザーを作成する
 
 カスタムGUI専用のユーザーを作成します（パスワードは各自で設定）。
@@ -162,7 +192,11 @@ user attribute dhcpgui administrator=2 connection=http
 ### 3. カスタムGUIを有効化する
 
 ```
+# パターンA（RTFS）の場合
 httpd custom-gui user dhcpgui directory=/gui/dhcpgui index=index.html
+# パターンB（USBメモリ）の場合
+httpd custom-gui user dhcpgui directory=usb1:/gui/dhcpgui index=index.html
+
 httpd custom-gui use on
 ```
 
@@ -193,8 +227,9 @@ httpd custom-gui use on
 
 ## アップデート手順
 
-1. 変更されたファイルを TFTP で同じパスへ上書き転送する
-   （手順は導入時と同じ。転送後は `tftp host none` に戻す）。
+1. 変更されたファイルを上書きする。パターンAは TFTP で同じパスへ
+   上書き転送（手順は導入時と同じ。転送後は `tftp host none` に戻す）、
+   パターンBはUSBメモリ上のファイルをPCで差し替えて挿し直す。
 2. ブラウザで再読み込みする。キャッシュが残る場合があるため、
    Ctrl+F5 等の強制再読み込みを推奨します。
 
